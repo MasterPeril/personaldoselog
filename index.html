@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dose Log</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0a84ff">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Dose Log">
+<style>
+:root {
+  --bg: #f2f2f7; --card: #ffffff; --text: #1c1c1e; --muted: #6e6e73;
+  --accent: #0a84ff; --accent-text: #ffffff; --line: #e5e5ea; --danger: #d70015; --ok: #248a3d;
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #000000; --card: #1c1c1e; --text: #f2f2f7; --muted: #98989f;
+    --accent: #0a84ff; --accent-text: #ffffff; --line: #2c2c2e; --danger: #ff453a; --ok: #32d74b;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #000000; --card: #1c1c1e; --text: #f2f2f7; --muted: #98989f;
+  --accent: #0a84ff; --accent-text: #ffffff; --line: #2c2c2e; --danger: #ff453a; --ok: #32d74b;
+  color-scheme: dark;
+}
+html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+main { max-width: 520px; margin: 0 auto; padding: 20px 16px 40px; }
+h1 { font-size: 30px; margin: 8px 4px 18px; letter-spacing: -0.5px; }
+.card { background: var(--card); border-radius: 18px; padding: 18px; margin-bottom: 16px; }
+.card h2 { font-size: 20px; margin: 0 0 10px; }
+.last { font-size: 15px; color: var(--muted); }
+.last strong { color: var(--text); font-weight: 600; }
+.since { font-size: 40px; font-weight: 700; letter-spacing: -1px; margin: 4px 0 2px; }
+.since small { font-size: 16px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.btns { display: grid; gap: 10px; margin-top: 16px; }
+button {
+  font: inherit; font-weight: 600; border: 0; border-radius: 14px; padding: 15px 16px;
+  cursor: pointer; width: 100%; min-height: 50px;
+}
+.primary { background: var(--accent); color: var(--accent-text); }
+.secondary { background: transparent; color: var(--accent); border: 1.5px solid var(--accent); }
+.primary:active, .secondary:active { opacity: .7; }
+.panel { display: none; margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+.panel.open { display: block; }
+.panel label { display: block; font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+.panel input[type="datetime-local"] {
+  width: 100%; font: inherit; padding: 12px; border-radius: 12px; margin-bottom: 10px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text);
+}
+.msg { min-height: 20px; font-size: 14px; margin-top: 10px; color: var(--ok); }
+.msg.err { color: var(--danger); }
+details { margin-top: 14px; }
+summary { color: var(--muted); font-size: 14px; cursor: pointer; }
+ul { list-style: none; margin: 8px 0 0; padding: 0; }
+li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
+li button { width: auto; min-height: 0; padding: 6px 12px; font-size: 13px; background: transparent; color: var(--danger); border: 1px solid var(--danger); border-radius: 10px; }
+.note { color: var(--muted); font-size: 12px; text-align: center; margin-top: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <div id="cards"></div>
+  <p class="note" id="storageNote"></p>
+</main>
+
+<script>
+(function () {
+  var MEDS = [
+    { id: "reta", name: "Retatrutide" },
+    { id: "test", name: "Testosterone Cypionate" }
+  ];
+  var KEY = "doselog:v1";
+  var data = { reta: [], test: [] };
+  var storageOk = true;
+  var pendingDelete = null;
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        MEDS.forEach(function (m) {
+          if (Array.isArray(parsed[m.id])) data[m.id] = parsed[m.id].filter(function (t) { return typeof t === "number"; });
+        });
+      }
+    } catch (e) { storageOk = false; }
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(data)); }
+    catch (e) { storageOk = false; document.getElementById("storageNote").textContent = "Couldn’t save to this browser. Entries will be lost when you close the app."; }
+  }
+
+  function pad(n) { return n < 10 ? "0" + n : "" + n; }
+  function toLocalInput(d) {
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+  function fmt(ts) {
+    var d = new Date(ts);
+    return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" }) +
+      " at " + d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  }
+  function daysSince(ts) {
+    var a = new Date(ts), b = new Date();
+    var da = new Date(a.getFullYear(), a.getMonth(), a.getDate());
+    var db = new Date(b.getFullYear(), b.getMonth(), b.getDate());
+    return Math.round((db - da) / 86400000);
+  }
+  function latest(id) {
+    var arr = data[id];
+    return arr.length ? Math.max.apply(null, arr) : null;
+  }
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function render() {
+    var root = document.getElementById("cards");
+    var openState = {};
+    MEDS.forEach(function (m) {
+      var p = document.getElementById("panel-" + m.id);
+      var d = document.getElementById("hist-" + m.id);
+      openState[m.id] = { panel: p && p.classList.contains("open"), hist: d && d.open,
+        val: document.getElementById("dt-" + m.id) ? document.getElementById("dt-" + m.id).value : null };
+    });
+    root.innerHTML = "";
+
+    MEDS.forEach(function (m) {
+      var card = el("section", "card");
+      card.appendChild(el("h2", null, m.name));
+
+      var last = latest(m.id);
+      var since = el("div", "since");
+      var lastLine = el("div", "last");
+      if (last === null) {
+        since.textContent = "No doses logged";
+        since.style.fontSize = "24px";
+        lastLine.textContent = "Tap the button below when you take your dose.";
+      } else {
+        var n = daysSince(last);
+        since.appendChild(document.createTextNode(String(n) + " "));
+        since.appendChild(el("small", null, n === 1 ? "day since last dose" : "days since last dose"));
+        var s = el("strong", null, fmt(last));
+        lastLine.appendChild(document.createTextNode("Last dose: "));
+        lastLine.appendChild(s);
+      }
+      card.appendChild(since);
+      card.appendChild(lastLine);
+
+      var btns = el("div", "btns");
+      var logNow = el("button", "primary", "Log dose now");
+      logNow.type = "button";
+      logNow.onclick = function () {
+        data[m.id].push(Date.now()); save(); pendingDelete = null; render(); flash(m.id, "Dose logged.");
+      };
+      var earlier = el("button", "secondary", "Log a past dose");
+      earlier.type = "button";
+      earlier.onclick = function () {
+        var p = document.getElementById("panel-" + m.id);
+        p.classList.toggle("open");
+        if (p.classList.contains("open")) {
+          var inp = document.getElementById("dt-" + m.id);
+          inp.max = toLocalInput(new Date());
+          if (!inp.value) inp.value = toLocalInput(new Date());
+        }
+      };
+      btns.appendChild(logNow);
+      btns.appendChild(earlier);
+      card.appendChild(btns);
+
+      var panel = el("div", "panel");
+      panel.id = "panel-" + m.id;
+      var lab = el("label", null, "When did you take it?");
+      lab.setAttribute("for", "dt-" + m.id);
+      var inp = document.createElement("input");
+      inp.type = "datetime-local"; inp.id = "dt-" + m.id;
+      var save2 = el("button", "primary", "Save past dose");
+      save2.type = "button";
+      save2.onclick = function () {
+        var v = inp.value;
+        if (!v) { flash(m.id, "Pick a date and time first.", true); return; }
+        var t = new Date(v).getTime();
+        if (isNaN(t)) { flash(m.id, "That date doesn’t look right.", true); return; }
+        if (t > Date.now() + 60000) { flash(m.id, "That time is in the future.", true); return; }
+        data[m.id].push(t); save(); pendingDelete = null;
+        openState[m.id] = { panel: false, hist: openState[m.id] && openState[m.id].hist, val: null };
+        render(); flash(m.id, "Past dose logged.");
+      };
+      panel.appendChild(lab); panel.appendChild(inp); panel.appendChild(save2);
+      card.appendChild(panel);
+
+      var msg = el("div", "msg"); msg.id = "msg-" + m.id; msg.setAttribute("role", "status");
+      card.appendChild(msg);
+
+      var det = el("details"); det.id = "hist-" + m.id;
+      det.appendChild(el("summary", null, "History (" + data[m.id].length + ")"));
+      var ul = el("ul");
+      data[m.id].slice().sort(function (a, b) { return b - a; }).slice(0, 15).forEach(function (ts) {
+        var li = el("li");
+        li.appendChild(el("span", null, fmt(ts)));
+        var key = m.id + ":" + ts;
+        var del = el("button", null, pendingDelete === key ? "Tap to confirm" : "Remove");
+        del.type = "button";
+        del.onclick = function () {
+          if (pendingDelete === key) {
+            data[m.id] = data[m.id].filter(function (x) { return x !== ts; });
+            save(); pendingDelete = null; openState[m.id].hist = true; render();
+          } else { pendingDelete = key; openState[m.id].hist = true; render(); }
+        };
+        li.appendChild(del);
+        ul.appendChild(li);
+      });
+      if (!data[m.id].length) ul.appendChild(el("li", null, "Nothing logged yet."));
+      det.appendChild(ul);
+      card.appendChild(det);
+
+      root.appendChild(card);
+
+      var st = openState[m.id];
+      if (st) {
+        if (st.panel) panel.classList.add("open");
+        if (st.hist) det.open = true;
+        if (st.val) inp.value = st.val;
+      }
+    });
+  }
+
+  function flash(id, text, isErr) {
+    var m = document.getElementById("msg-" + id);
+    if (!m) return;
+    m.textContent = text;
+    m.className = "msg" + (isErr ? " err" : "");
+    setTimeout(function () { if (m.textContent === text) m.textContent = ""; }, 3000);
+  }
+
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) render(); });
+  load();
+  render();
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("sw.js").catch(function () {});
+    });
+  }
+  if (!storageOk) document.getElementById("storageNote").textContent = "Saving isn’t available in this browser. Entries will be lost when you close the app.";
+})();
+</script>
+</body>
+</html>
